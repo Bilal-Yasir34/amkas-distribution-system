@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { AppShell } from '@/components/AppShell';
 import { Toaster } from '@/components/Toaster';
 import { useAppStore } from '@/lib/store';
@@ -7,6 +7,7 @@ import { useErpData, useRolePermissions } from '@/lib/queries';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { useRealtimeSync } from '@/lib/realtime';
 import { isSupabaseConfigured, BUILD_ID, SUPABASE_HOST } from '@/lib/supabase';
+import { isErrorSwitchRoute, useSitePauseState } from '@/lib/sitePause';
 import { ROLE_MODULES, normalizeRole, type ModuleKey } from '@/lib/rbac';
 import { Login } from '@/modules/Login';
 import { Dashboard } from '@/modules/Dashboard';
@@ -40,6 +41,8 @@ import { Settings } from '@/modules/Settings';
 import { Maintenance } from '@/modules/Maintenance';
 import { StylishLoadingScreen } from '@/components/SkeletonLoader';
 import { MaintenanceScreen } from '@/components/MaintenanceScreen';
+import { SitePausedScreen } from '@/components/SitePausedScreen';
+import { ErrorSwitchPanel } from '@/components/ErrorSwitchPanel';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { AlertTriangle } from 'lucide-react';
 
@@ -164,19 +167,55 @@ function AppContent() {
   );
 }
 
+function SitePauseGate({ children }: { children: React.ReactNode }) {
+  const { state, isLoading } = useSitePauseState();
+
+  if (isLoading) {
+    return <div className="min-h-screen w-full bg-[#0a0d12]" />;
+  }
+
+  if (state.enabled) {
+    return <SitePausedScreen message={state.message} />;
+  }
+
+  return <>{children}</>;
+}
+
 export default function App() {
+  const [onErrorSwitch, setOnErrorSwitch] = useState<boolean>(() => isErrorSwitchRoute());
+
+  useEffect(() => {
+    const syncRoute = () => setOnErrorSwitch(isErrorSwitchRoute());
+    window.addEventListener('popstate', syncRoute);
+    window.addEventListener('hashchange', syncRoute);
+    return () => {
+      window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener('hashchange', syncRoute);
+    };
+  }, []);
+
   if (!isSupabaseConfigured) {
     return <ConfigurationMissingScreen />;
   }
 
+  if (onErrorSwitch) {
+    return (
+      <ErrorBoundary>
+        <ErrorSwitchPanel />
+      </ErrorBoundary>
+    );
+  }
+
   return (
     <ErrorBoundary>
-      <QueryClientProvider client={queryClient}>
-        <AuthProvider>
-          <AppContent />
-        </AuthProvider>
-        <Toaster />
-      </QueryClientProvider>
+      <SitePauseGate>
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider>
+            <AppContent />
+          </AuthProvider>
+          <Toaster />
+        </QueryClientProvider>
+      </SitePauseGate>
     </ErrorBoundary>
   );
 }
